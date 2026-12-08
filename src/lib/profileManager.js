@@ -33,6 +33,12 @@ const BLOCKED_PATH_PARTS = [
   "constructor",
 ];
 
+// Required fields taken from the actual profile forms.
+const REQUIRED_RECORD_FIELDS = {
+  industryExperience: ["industry", "jobTitle", "organization"],
+  managementLeadership: ["leadershipTitle", "organization"],
+};
+
 // --------------------------------------------------
 // EMPTY PROFILE
 // --------------------------------------------------
@@ -503,10 +509,9 @@ const PROPOSAL_SECTION_ALIASES = {
 
 // --------------------------------------------------
 // RESOLVE PROPOSAL SECTION
-// IMPORTANT: Keep this function defined only once.
 // --------------------------------------------------
 
-function resolveProposalSection(proposal) {
+function resolveProposalSection(proposal = {}) {
   const candidates = [
     proposal.section,
     proposal.path,
@@ -551,6 +556,38 @@ function resolveProposalSection(proposal) {
 }
 
 // --------------------------------------------------
+// VALIDATE ARRAY RECORD PROPOSALS
+// --------------------------------------------------
+
+function getRecordProposalIssue(section, proposedValue) {
+  if (!ALLOWED_ARRAY_SECTIONS.includes(section)) {
+    return "";
+  }
+
+  if (
+    !proposedValue ||
+    typeof proposedValue !== "object" ||
+    Array.isArray(proposedValue)
+  ) {
+    return "The extracted information is not a structured profile record. Please enter the missing details manually.";
+  }
+
+  const requiredFields = REQUIRED_RECORD_FIELDS[section] || [];
+
+  const missingFields = requiredFields.filter((field) => {
+    const value = proposedValue[field];
+
+    return typeof value !== "string" || !value.trim();
+  });
+
+  if (missingFields.length > 0) {
+    return `Please provide the following required information: ${missingFields.join(", ")}.`;
+  }
+
+  return "";
+}
+
+// --------------------------------------------------
 // CREATE PROFILE PROPOSALS
 // --------------------------------------------------
 
@@ -564,45 +601,85 @@ export function createProfileProposals(items, source = "AI_TEXT") {
 
   const currentProposals = getProfileProposals();
 
-  const newProposals = items.map((item, index) => {
-    const resolvedSection = resolveProposalSection(item);
+  const newProposals = items
+    .filter(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        !Array.isArray(item)
+    )
+    .map((item, index) => {
+      const resolvedSection = resolveProposalSection(item);
 
-    return {
-      id: `PROP-${Date.now()}-${index}-${Math.random()
-        .toString(36)
-        .slice(2, 7)}`,
-
-      source,
-
-      field: item.field || item.section || "",
-
-      fieldLabel:
-        item.fieldLabel ||
-        item.field ||
-        item.section ||
-        "Profile information",
-
-      section: resolvedSection,
-
-      action: ALLOWED_ACTIONS.includes(item.action)
+      let action = ALLOWED_ACTIONS.includes(item.action)
         ? item.action
-        : "NEEDS_CLARIFICATION",
+        : "NEEDS_CLARIFICATION";
 
-      path: item.path || resolvedSection || "",
+      const proposedValue = item.proposedValue ?? null;
 
-      oldValue: item.oldValue ?? null,
-      proposedValue: item.proposedValue ?? null,
+      // A repeatable record must be a complete structured object.
+      if (
+        action === "ADD" &&
+        resolvedSection &&
+        ALLOWED_ARRAY_SECTIONS.includes(resolvedSection)
+      ) {
+        const issue = getRecordProposalIssue(
+          resolvedSection,
+          proposedValue
+        );
 
-      recordId: item.recordId || null,
+        if (issue) {
+          action = "NEEDS_CLARIFICATION";
+        }
+      }
 
-      explanation: item.explanation || "",
-      question: item.question || "",
+      return {
+        id: `PROP-${Date.now()}-${index}-${Math.random()
+          .toString(36)
+          .slice(2, 7)}`,
 
-      status: "PENDING",
+        source,
 
-      createdAt: new Date().toISOString(),
+        field: item.field || item.section || "",
+
+        fieldLabel:
+          item.fieldLabel ||
+          item.field ||
+          item.section ||
+          "Profile information",
+
+        section: resolvedSection,
+
+        action,
+
+        path: item.path || resolvedSection || "",
+
+        oldValue: item.oldValue ?? null,
+        proposedValue,
+
+        recordId: item.recordId || null,
+
+        explanation: item.explanation || "",
+
+        question:
+          action === "NEEDS_CLARIFICATION"
+            ? item.question ||
+              getRecordProposalIssue(resolvedSection, proposedValue) ||
+              "Please clarify this information before approval."
+            : item.question || "",
+
+        status: "PENDING",
+
+        createdAt: new Date().toISOString(),
+      };
+    });
+
+  if (newProposals.length === 0) {
+    return {
+      success: false,
+      message: "No valid suggestions were provided.",
     };
-  });
+  }
 
   const result = saveProfileProposals([
     ...currentProposals,
@@ -853,24 +930,31 @@ function applyProposalToProfile(profile, proposal) {
       };
     }
 
-    if (
-      !proposedValue ||
-      typeof proposedValue !== "object" ||
-      Array.isArray(proposedValue)
-    ) {
+    const issue = getRecordProposalIssue(section, proposedValue);
+
+    if (issue) {
       return {
         success: false,
-        message:
-          "The proposed information is not a valid profile record.",
+        message: issue,
       };
     }
 
     const duplicate = profile[section].some((record) => {
-      const { id, ...existingData } = record;
+      const existingData = { ...record };
+
+      delete existingData.id;
+      delete existingData.createdAt;
+      delete existingData.updatedAt;
+
+      const proposedData = { ...proposedValue };
+
+      delete proposedData.id;
+      delete proposedData.createdAt;
+      delete proposedData.updatedAt;
 
       return (
         JSON.stringify(existingData) ===
-        JSON.stringify(proposedValue)
+        JSON.stringify(proposedData)
       );
     });
 

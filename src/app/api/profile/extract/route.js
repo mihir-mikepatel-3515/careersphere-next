@@ -166,6 +166,8 @@ Keep each proposal focused on one field or one record.
 Return an empty proposals array if no reliable career information can be extracted.
 `;
 
+
+
 function cleanProposal(proposal) {
   if (!proposal || typeof proposal !== "object") {
     return null;
@@ -191,14 +193,81 @@ function cleanProposal(proposal) {
 
   const field = String(proposal.field || "").trim();
   const fieldLabel = String(proposal.fieldLabel || "").trim();
-  const explanation = String(proposal.explanation || "").trim();
+
+  let explanation = String(proposal.explanation || "").trim();
+  let question = String(proposal.question || "").trim();
+  let action = proposal.action;
 
   if (!field || !fieldLabel || !explanation) {
     return null;
   }
 
+  const arraySections = new Set([
+    "workExperience",
+    "education",
+    "technicalSkills",
+    "softSkills",
+    "projects",
+    "certifications",
+    "languages",
+    "internshipsTraining",
+    "achievements",
+    "volunteerExperience",
+    "publicationsResearch",
+    "professionalMemberships",
+    "measurableAchievements",
+    "managementLeadership",
+    "industryExperience",
+    "portfolioLinks",
+    "careerGapsTransitions",
+    "additionalInformation",
+    "references",
+    "customResumeSections",
+    "supportingDocuments",
+  ]);
+
+  const requiredFields = {
+    industryExperience: ["industry", "jobTitle", "organization"],
+    managementLeadership: ["leadershipTitle", "organization"],
+  };
+
+  if (action === "ADD" && arraySections.has(proposal.path)) {
+    const value = proposal.proposedValue;
+
+    const isValidObject =
+      value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value);
+
+    const missingFields = isValidObject
+      ? (requiredFields[proposal.path] || []).filter(
+          (key) =>
+            typeof value[key] !== "string" ||
+            !value[key].trim()
+        )
+      : [];
+
+    if (!isValidObject || missingFields.length > 0) {
+      action = "NEEDS_CLARIFICATION";
+
+      if (!isValidObject) {
+        question =
+          question ||
+          "Please provide the missing details in this section before approving it.";
+        explanation +=
+          " The extracted information is text rather than a complete profile record.";
+      } else {
+        question =
+          question ||
+          `Please provide: ${missingFields.join(", ")}.`;
+        explanation +=
+          ` The extracted record is missing required information: ${missingFields.join(", ")}.`;
+      }
+    }
+  }
+
   if (
-    proposal.action === "ADD" &&
+    action === "ADD" &&
     (proposal.proposedValue === undefined ||
       proposal.proposedValue === null)
   ) {
@@ -208,13 +277,15 @@ function cleanProposal(proposal) {
   return {
     field: field.slice(0, 100),
     fieldLabel: fieldLabel.slice(0, 150),
-    action: proposal.action,
+    action,
     path: proposal.path,
     oldValue: null,
     proposedValue: proposal.proposedValue ?? null,
     explanation: explanation.slice(0, 1000),
+    question: question.slice(0, 500),
   };
 }
+
 
 async function analyzeCareerText(description) {
   const apiKey = process.env.GEMINI_API_KEY;
