@@ -5,6 +5,8 @@ import {
   createEmptyMasterProfile,
   migrateToMasterProfile,
   MASTER_PROFILE_ARRAY_SECTIONS,
+  MASTER_PROFILE_OBJECT_SECTIONS,
+  MASTER_PROFILE_TEXT_SECTIONS,
   addMasterProfileRecord,
   updateMasterProfileRecord,
   softDeleteMasterProfileRecord,
@@ -445,23 +447,38 @@ export function saveProfileProposals(proposals) {
   }
 }
 
+// --------------------------------------------------
+// PROPOSAL SECTION ALIASES
+// --------------------------------------------------
 
 const PROPOSAL_SECTION_ALIASES = {
   "personal information": "personalInfo",
   "personal info": "personalInfo",
+  "full name": "personalInfo",
+  name: "personalInfo",
+  email: "personalInfo",
+  "email address": "personalInfo",
+  mobile: "personalInfo",
+  phone: "personalInfo",
+  "phone number": "personalInfo",
+  location: "personalInfo",
+
   "professional headline": "professionalHeadline",
   "professional summary": "professionalSummary",
+
   "work experience": "workExperience",
   education: "education",
   "internships and training": "internshipsTraining",
   "internships training": "internshipsTraining",
   "career gaps and transitions": "careerGapsTransitions",
   "career gaps transitions": "careerGapsTransitions",
+
   "technical skills": "technicalSkills",
   "soft skills": "softSkills",
   "industry experience": "industryExperience",
   "management and leadership": "managementLeadership",
   "management leadership": "managementLeadership",
+
   projects: "projects",
   "certifications and licenses": "certifications",
   certifications: "certifications",
@@ -473,6 +490,7 @@ const PROPOSAL_SECTION_ALIASES = {
   "volunteer experience": "volunteerExperience",
   languages: "languages",
   "professional memberships": "professionalMemberships",
+
   "career preferences": "careerPreferences",
   "portfolio and online presence": "portfolioLinks",
   "portfolio links": "portfolioLinks",
@@ -483,57 +501,58 @@ const PROPOSAL_SECTION_ALIASES = {
   "supporting documents": "supportingDocuments",
 };
 
+// --------------------------------------------------
+// RESOLVE PROPOSAL SECTION
+// IMPORTANT: Keep this function defined only once.
+// --------------------------------------------------
+
 function resolveProposalSection(proposal) {
   const candidates = [
-    proposal?.path,
-    proposal?.section,
-    proposal?.field,
-    proposal?.fieldLabel,
+    proposal.section,
+    proposal.path,
+    proposal.field,
+    proposal.fieldLabel,
+  ].filter(Boolean);
+
+  const allSections = [
+    ...MASTER_PROFILE_ARRAY_SECTIONS,
+    ...MASTER_PROFILE_OBJECT_SECTIONS,
+    ...MASTER_PROFILE_TEXT_SECTIONS,
   ];
 
   for (const candidate of candidates) {
-    if (typeof candidate !== "string" || !candidate.trim()) {
-      continue;
-    }
-
-    const firstPathPart = candidate
-      .trim()
-      .split(/[.[\]]/)
-      .filter(Boolean)[0];
-
-    if (!firstPathPart) continue;
-
-    if (
-      Object.prototype.hasOwnProperty.call(
-        createEmptyProfile(),
-        firstPathPart
-      )
-    ) {
-      return firstPathPart;
-    }
-
-    const normalized = candidate
+    const normalized = String(candidate)
       .trim()
       .toLowerCase()
-      .replace(/[_-]+/g, " ")
-      .replace(/\s+/g, " ");
+      .replace(/[_-]/g, " ");
+
+    const firstPart = normalized.split(".")[0].trim();
+
+    if (PROPOSAL_SECTION_ALIASES[firstPart]) {
+      return PROPOSAL_SECTION_ALIASES[firstPart];
+    }
 
     if (PROPOSAL_SECTION_ALIASES[normalized]) {
       return PROPOSAL_SECTION_ALIASES[normalized];
     }
 
-    const normalizedFirstPart = firstPathPart
-      .toLowerCase()
-      .replace(/[_-]+/g, " ");
+    const matchingSection = allSections.find(
+      (section) =>
+        section.toLowerCase() === firstPart ||
+        section.toLowerCase() === normalized
+    );
 
-    if (PROPOSAL_SECTION_ALIASES[normalizedFirstPart]) {
-      return PROPOSAL_SECTION_ALIASES[normalizedFirstPart];
+    if (matchingSection) {
+      return matchingSection;
     }
   }
 
   return null;
 }
 
+// --------------------------------------------------
+// CREATE PROFILE PROPOSALS
+// --------------------------------------------------
 
 export function createProfileProposals(items, source = "AI_TEXT") {
   if (!Array.isArray(items) || items.length === 0) {
@@ -556,6 +575,7 @@ export function createProfileProposals(items, source = "AI_TEXT") {
       source,
 
       field: item.field || item.section || "",
+
       fieldLabel:
         item.fieldLabel ||
         item.field ||
@@ -568,10 +588,7 @@ export function createProfileProposals(items, source = "AI_TEXT") {
         ? item.action
         : "NEEDS_CLARIFICATION",
 
-      path:
-        item.path ||
-        resolvedSection ||
-        "",
+      path: item.path || resolvedSection || "",
 
       oldValue: item.oldValue ?? null,
       proposedValue: item.proposedValue ?? null,
@@ -680,11 +697,7 @@ function setValueAtPath(object, path, value) {
 // --------------------------------------------------
 
 function applyProposalToProfile(profile, proposal) {
-  const {
-    action,
-    proposedValue,
-    recordId,
-  } = proposal;
+  const { action, proposedValue, recordId } = proposal;
 
   if (
     action === "UNCHANGED" ||
@@ -692,20 +705,138 @@ function applyProposalToProfile(profile, proposal) {
   ) {
     return {
       success: false,
-      message: "This suggestion needs clarification and cannot be approved yet.",
+      message:
+        "This suggestion needs clarification and cannot be approved yet.",
     };
   }
 
   const resolvedSection = resolveProposalSection(proposal);
-
-  const rawPath =
-    proposal.path ||
-    resolvedSection ||
-    "";
-
+  const rawPath = proposal.path || resolvedSection || "";
   const parts = getSafePath(rawPath);
 
-  // ADD a new record to a repeatable profile section.
+  // -----------------------------------------------
+  // ADD: OBJECT SECTIONS
+  // -----------------------------------------------
+
+  if (
+    action === "ADD" &&
+    resolvedSection &&
+    MASTER_PROFILE_OBJECT_SECTIONS.includes(resolvedSection)
+  ) {
+    if (
+      !profile[resolvedSection] ||
+      typeof profile[resolvedSection] !== "object" ||
+      Array.isArray(profile[resolvedSection])
+    ) {
+      profile[resolvedSection] = {};
+    }
+
+    if (
+      proposedValue &&
+      typeof proposedValue === "object" &&
+      !Array.isArray(proposedValue)
+    ) {
+      profile[resolvedSection] = {
+        ...profile[resolvedSection],
+        ...proposedValue,
+      };
+
+      return {
+        success: true,
+        section: resolvedSection,
+      };
+    }
+
+    if (resolvedSection === "personalInfo") {
+      const fieldName = (
+        proposal.fieldLabel ||
+        proposal.field ||
+        ""
+      )
+        .trim()
+        .toLowerCase();
+
+      const personalInfoFields = {
+        "full name": "fullName",
+        name: "fullName",
+        email: "email",
+        "email address": "email",
+        mobile: "mobile",
+        phone: "mobile",
+        "phone number": "mobile",
+        location: "location",
+        city: "city",
+        country: "country",
+        "date of birth": "dateOfBirth",
+        nationality: "nationality",
+      };
+
+      const targetField = personalInfoFields[fieldName];
+
+      if (!targetField) {
+        return {
+          success: false,
+          message: `Could not identify the Personal Information field "${proposal.fieldLabel || proposal.field}".`,
+        };
+      }
+
+      profile.personalInfo[targetField] = proposedValue;
+
+      return {
+        success: true,
+        section: resolvedSection,
+      };
+    }
+
+    if (resolvedSection === "careerPreferences") {
+      profile.careerPreferences.careerGoals = String(
+        proposedValue ?? ""
+      );
+
+      return {
+        success: true,
+        section: resolvedSection,
+      };
+    }
+
+    return {
+      success: false,
+      message:
+        "The proposed information could not be mapped to this profile section.",
+    };
+  }
+
+  // -----------------------------------------------
+  // ADD: TEXT SECTIONS
+  // -----------------------------------------------
+
+  if (
+    action === "ADD" &&
+    resolvedSection &&
+    MASTER_PROFILE_TEXT_SECTIONS.includes(resolvedSection)
+  ) {
+    if (
+      typeof proposedValue !== "string" &&
+      typeof proposedValue !== "number"
+    ) {
+      return {
+        success: false,
+        message: "The proposed text is invalid.",
+      };
+    }
+
+    profile[resolvedSection] = String(proposedValue);
+
+    return {
+      success: true,
+      section: resolvedSection,
+    };
+  }
+
+  // -----------------------------------------------
+  // ADD: REPEATABLE ARRAY SECTIONS
+  // -----------------------------------------------
+
   if (action === "ADD") {
     const section =
       resolvedSection ||
@@ -718,8 +849,7 @@ function applyProposalToProfile(profile, proposal) {
     ) {
       return {
         success: false,
-        message:
-          `Could not identify the profile section for "${proposal.fieldLabel || proposal.field || "this suggestion"}".`,
+        message: `Could not identify the profile section for "${proposal.fieldLabel || proposal.field || "this suggestion"}".`,
       };
     }
 
@@ -730,7 +860,25 @@ function applyProposalToProfile(profile, proposal) {
     ) {
       return {
         success: false,
-        message: "The proposed information is not a valid profile record.",
+        message:
+          "The proposed information is not a valid profile record.",
+      };
+    }
+
+    const duplicate = profile[section].some((record) => {
+      const { id, ...existingData } = record;
+
+      return (
+        JSON.stringify(existingData) ===
+        JSON.stringify(proposedValue)
+      );
+    });
+
+    if (duplicate) {
+      return {
+        success: true,
+        section,
+        unchanged: true,
       };
     }
 
@@ -748,7 +896,10 @@ function applyProposalToProfile(profile, proposal) {
     };
   }
 
-  // UPDATE or DELETE an existing repeatable record.
+  // -----------------------------------------------
+  // UPDATE / DELETE: EXISTING ARRAY RECORDS
+  // -----------------------------------------------
+
   if (recordId) {
     const section =
       resolvedSection ||
@@ -785,7 +936,10 @@ function applyProposalToProfile(profile, proposal) {
 
       Object.assign(profile, result);
 
-      return { success: true, section };
+      return {
+        success: true,
+        section,
+      };
     }
 
     if (
@@ -803,7 +957,10 @@ function applyProposalToProfile(profile, proposal) {
 
       Object.assign(profile, result);
 
-      return { success: true, section };
+      return {
+        success: true,
+        section,
+      };
     }
 
     return {
@@ -812,14 +969,18 @@ function applyProposalToProfile(profile, proposal) {
     };
   }
 
-  // UPDATE or DELETE an ordinary existing profile field.
-  const path = proposal.path;
+  // -----------------------------------------------
+  // UPDATE / DELETE: NORMAL PROFILE FIELDS
+  // -----------------------------------------------
+
+  const path = proposal.path || "";
   const existingValue = getValueAtPath(profile, path);
 
   if (existingValue === undefined) {
     return {
       success: false,
-      message: "The profile field does not exist. Please review this suggestion.",
+      message:
+        "The profile field does not exist. Please review this suggestion.",
     };
   }
 
@@ -865,9 +1026,18 @@ function applyProposalToProfile(profile, proposal) {
   };
 }
 
+// --------------------------------------------------
+// ADD PROPOSAL HISTORY
+// --------------------------------------------------
+
 function addProposalHistory(profile, proposal) {
+  const section =
+    resolveProposalSection(proposal) ||
+    proposal.path?.split(".")[0] ||
+    "unknown";
+
   return addProfileChangeHistory(profile, {
-    section: proposal.path?.split(".")[0] || "unknown",
+    section,
     recordId: proposal.recordId || null,
     field: proposal.field || proposal.path || "",
     oldValue: proposal.oldValue,
@@ -901,9 +1071,12 @@ export function approveProfileProposal(proposalId) {
 
   if (!result.success) return result;
 
-  const historyProfile = addProposalHistory(profile, proposal);
+  if (!result.unchanged) {
+    const historyProfile = addProposalHistory(profile, proposal);
+    Object.assign(profile, historyProfile);
+  }
 
-  const profileResult = saveProfileData(historyProfile);
+  const profileResult = saveProfileData(profile);
 
   if (!profileResult.success) return profileResult;
 
@@ -982,6 +1155,7 @@ export function approveAllEligibleProposals() {
     return {
       success: false,
       message: "No eligible pending suggestions.",
+      failed: [],
     };
   }
 
@@ -990,30 +1164,57 @@ export function approveAllEligibleProposals() {
   const failed = [];
 
   for (const proposal of eligible) {
-    const result = applyProposalToProfile(profile, proposal);
+    try {
+      const result = applyProposalToProfile(profile, proposal);
 
-    if (result.success) {
-      addProposalHistory(profile, proposal);
+      if (!result.success) {
+        failed.push({
+          id: proposal.id,
+          field: proposal.fieldLabel || proposal.field,
+          message:
+            result.message || "Unable to apply this suggestion.",
+        });
+
+        continue;
+      }
+
+      if (!result.unchanged) {
+        const historyProfile = addProposalHistory(profile, proposal);
+        Object.assign(profile, historyProfile);
+      }
+
       approvedIds.push(proposal.id);
-    } else {
+    } catch (error) {
+      console.error("Approve all proposal failed:", proposal, error);
+
       failed.push({
         id: proposal.id,
-        message: result.message,
+        field: proposal.fieldLabel || proposal.field,
+        message: error.message || "Unexpected approval error.",
       });
     }
   }
 
-  if (!approvedIds.length) {
+  if (approvedIds.length === 0) {
     return {
       success: false,
-      message: "No suggestions could be applied.",
+      message: "None of the pending suggestions could be approved.",
+      approvedCount: 0,
       failed,
     };
   }
 
   const profileResult = saveProfileData(profile);
 
-  if (!profileResult.success) return profileResult;
+  if (!profileResult.success) {
+    return {
+      success: false,
+      message:
+        profileResult.message || "Unable to save the approved profile.",
+      approvedCount: 0,
+      failed,
+    };
+  }
 
   const finalProposals = proposals.map((item) =>
     approvedIds.includes(item.id)
@@ -1031,7 +1232,9 @@ export function approveAllEligibleProposals() {
     return {
       success: false,
       message:
-        "Profile was saved, but proposal statuses could not be updated. Refresh and check before retrying.",
+        "The profile was saved, but proposal statuses could not be updated. Please refresh and check before retrying.",
+      profile: profileResult.profile,
+      approvedCount: approvedIds.length,
       failed,
     };
   }
@@ -1080,32 +1283,38 @@ export function calculateProfileCompletion(profile = getProfileData()) {
     },
     {
       weight: 15,
-      complete: Array.isArray(profile.workExperience) &&
+      complete:
+        Array.isArray(profile.workExperience) &&
         profile.workExperience.length > 0,
     },
     {
       weight: 15,
-      complete: Array.isArray(profile.education) &&
+      complete:
+        Array.isArray(profile.education) &&
         profile.education.length > 0,
     },
     {
       weight: 10,
-      complete: Array.isArray(technicalSkills) &&
+      complete:
+        Array.isArray(technicalSkills) &&
         technicalSkills.filter(Boolean).length >= 3,
     },
     {
       weight: 10,
-      complete: Array.isArray(profile.projects) &&
+      complete:
+        Array.isArray(profile.projects) &&
         profile.projects.length > 0,
     },
     {
       weight: 5,
-      complete: Array.isArray(profile.certifications) &&
+      complete:
+        Array.isArray(profile.certifications) &&
         profile.certifications.length > 0,
     },
     {
       weight: 5,
-      complete: Array.isArray(profile.languages) &&
+      complete:
+        Array.isArray(profile.languages) &&
         profile.languages.length > 0,
     },
     {

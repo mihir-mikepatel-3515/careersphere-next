@@ -416,37 +416,61 @@ export default function CandidateProfilePage() {
     }
   }
 
-  function handleApproveAll() {
-    setReviewing(true);
-    setPageMessage("");
+ 
+function handleApproveAll() {
+  if (reviewing) return;
 
-    try {
-      const result = approveAllEligibleProposals();
+  setReviewing(true);
+  setPageMessage("");
 
-      if (result?.success === false) {
-        setPageMessage(
-          result.message ||
-            "Unable to approve the suggested changes."
-        );
-        return;
+  try {
+    const result = approveAllEligibleProposals();
+
+    setProfile(getProfileData());
+    refreshProposals();
+
+    if (!result?.success) {
+      const failedCount = result?.failed?.length || 0;
+
+      setPageMessage(
+        result?.message ||
+          `Approval could not be completed. ${failedCount} suggestion(s) need attention.`
+      );
+
+      if (result?.failed?.length) {
+        console.error("Suggestions that could not be approved:", result.failed);
       }
 
-      setProfile(getProfileData());
-      refreshProposals();
-
-      setPageMessage(
-        "All eligible suggested changes have been approved."
-      );
-    } catch (error) {
-      console.error("Approve all error:", error);
-
-      setPageMessage(
-        "Unable to approve all changes. Please try again."
-      );
-    } finally {
-      setReviewing(false);
+      return;
     }
+
+    const approvedCount = result.approvedCount || 0;
+    const failed = result.failed || [];
+
+    if (failed.length > 0) {
+      const failedNames = failed
+        .map((item) => item.field || item.id)
+        .join(", ");
+
+      setPageMessage(
+        `${approvedCount} suggestions approved. ${failed.length} could not be approved: ${failedNames}. Check the browser console for details.`
+      );
+    } else {
+      setPageMessage(
+        `Success! ${approvedCount} suggestions approved and saved to your profile.`
+      );
+    }
+  } catch (error) {
+    console.error("Approve all error:", error);
+
+    setPageMessage(
+      error.message || "Unable to approve all changes. Please try again."
+    );
+  } finally {
+    setReviewing(false);
   }
+}
+
 
   // ====================================================
   // PROFILE HEADER DATA

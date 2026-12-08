@@ -16,28 +16,28 @@ import {
 const ACTION_CONFIG = {
   ADD: {
     label: "New information",
-    className: "add",
     icon: Plus,
+    className: "add",
   },
   UPDATE: {
-    label: "Update existing information",
-    className: "update",
+    label: "Information update",
     icon: Pencil,
+    className: "update",
   },
   DELETE: {
     label: "Remove information",
-    className: "delete",
     icon: Trash2,
+    className: "delete",
   },
   UNCHANGED: {
-    label: "No change",
-    className: "unchanged",
+    label: "No changes",
     icon: Minus,
+    className: "unchanged",
   },
   NEEDS_CLARIFICATION: {
-    label: "Clarification required",
-    className: "clarification",
+    label: "Needs clarification",
     icon: HelpCircle,
+    className: "clarification",
   },
 };
 
@@ -46,17 +46,49 @@ function formatValue(value) {
     return "Not provided";
   }
 
+  if (typeof value === "boolean") {
+    return value ? "Yes" : "No";
+  }
+
   if (Array.isArray(value)) {
-    return value.map(formatValue).join(", ");
+    return value.length
+      ? value.map((item) => formatValue(item)).join(", ")
+      : "Not provided";
   }
 
   if (typeof value === "object") {
     return Object.entries(value)
-      .map(([key, item]) => `${key}: ${formatValue(item)}`)
-      .join(" · ");
+      .filter(([, item]) => item !== null && item !== undefined && item !== "")
+      .map(([key, item]) => {
+        const label = key
+          .replace(/([A-Z])/g, " $1")
+          .replace(/^./, (char) => char.toUpperCase());
+
+        return `${label}: ${formatValue(item)}`;
+      })
+      .join("\n");
   }
 
   return String(value);
+}
+
+function getProposalTitle(proposal) {
+  return (
+    proposal.fieldLabel ||
+    proposal.field ||
+    proposal.section ||
+    proposal.path ||
+    "Profile information"
+  );
+}
+
+function getProposalSection(proposal) {
+  return (
+    proposal.section ||
+    proposal.category ||
+    proposal.fieldLabel ||
+    "Profile"
+  );
 }
 
 export default function ProfileReviewPanel({
@@ -64,163 +96,247 @@ export default function ProfileReviewPanel({
   onApprove,
   onReject,
   onApproveAll,
+  reviewing = false,
 }) {
-  if (!proposals.length) return null;
+  const safeProposals = Array.isArray(proposals) ? proposals : [];
 
-  const pendingProposals = proposals.filter(
-    (item) => item.status === "PENDING"
+  const pendingProposals = safeProposals.filter(
+    (proposal) => proposal.status === "PENDING"
   );
 
-  const approvedCount = proposals.filter(
-    (item) => item.status === "APPROVED"
+  const approvedCount = safeProposals.filter(
+    (proposal) => proposal.status === "APPROVED"
   ).length;
 
-  const rejectedCount = proposals.filter(
-    (item) => item.status === "REJECTED"
+  const rejectedCount = safeProposals.filter(
+    (proposal) => proposal.status === "REJECTED"
   ).length;
+
+  const eligiblePendingProposals = pendingProposals.filter(
+    (proposal) =>
+      proposal.action !== "NEEDS_CLARIFICATION" &&
+      proposal.action !== "UNCHANGED"
+  );
+
+  if (safeProposals.length === 0) {
+    return (
+      <section className="cs-review-panel">
+        <div className="cs-review-empty">
+          <FileText size={34} />
+          <h3>No suggestions to review</h3>
+          <p>
+            Your AI-generated profile suggestions will appear here after
+            you submit your career information.
+          </p>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="cs-review-panel">
       <div className="cs-review-header">
-        <div className="cs-review-heading">
-          <div className="cs-review-icon">
-            <FileText size={23} />
-          </div>
-
-          <div>
-            <span className="cs-review-eyebrow">
-              PROFILE CHANGE REVIEW
-            </span>
-
-            <h2>Review Your Information</h2>
-
-            <p>
-              Check each suggestion carefully. Nothing will be
-              saved until you approve it.
-            </p>
-          </div>
+        <div>
+          <h2>Review Your Profile Suggestions</h2>
+          <p>
+            Review each suggestion carefully. Only approved information
+            will be added to your master profile.
+          </p>
         </div>
 
-        <div className="cs-review-count">
-          {pendingProposals.length} Pending
+        <div className="cs-review-total">
+          {safeProposals.length} Suggestions
         </div>
       </div>
 
       <div className="cs-review-summary">
-        <div>
-          <strong>{proposals.length}</strong>
-          <span>Total suggestions</span>
+        <div className="cs-review-stat">
+          <strong>{safeProposals.length}</strong>
+          <span>Total</span>
         </div>
 
-        <div>
+        <div className="cs-review-stat approved">
           <strong>{approvedCount}</strong>
           <span>Approved</span>
         </div>
 
-        <div>
+        <div className="cs-review-stat pending">
+          <strong>{pendingProposals.length}</strong>
+          <span>Pending</span>
+        </div>
+
+        <div className="cs-review-stat rejected">
           <strong>{rejectedCount}</strong>
           <span>Rejected</span>
         </div>
-
-        <div>
-          <strong>{pendingProposals.length}</strong>
-          <span>Awaiting review</span>
-        </div>
       </div>
 
+      {eligiblePendingProposals.length > 1 && (
+        <div className="cs-review-bulk-action">
+          <div>
+            <strong>Approve eligible suggestions</strong>
+            <p>
+              This approves {eligiblePendingProposals.length} suggestions
+              that do not need clarification.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            className="cs-review-approve-all"
+            onClick={onApproveAll}
+            disabled={reviewing}
+          >
+            <Check size={16} />
+            {reviewing ? "Processing..." : "Approve All"}
+          </button>
+        </div>
+      )}
+
       <div className="cs-review-list">
-        {proposals.map((proposal) => {
+        {safeProposals.map((proposal, index) => {
           const action =
             ACTION_CONFIG[proposal.action] ||
             ACTION_CONFIG.NEEDS_CLARIFICATION;
 
           const ActionIcon = action.icon;
 
+          const isPending = proposal.status === "PENDING";
+          const isApproved = proposal.status === "APPROVED";
+          const isRejected = proposal.status === "REJECTED";
+
+          const canApprove =
+            isPending &&
+            proposal.action !== "NEEDS_CLARIFICATION" &&
+            proposal.action !== "UNCHANGED";
+
           return (
             <article
-              key={proposal.id}
-              className={`cs-review-card ${action.className}`}
+              className={`cs-review-card ${proposal.status?.toLowerCase() || "pending"}`}
+              key={proposal.id || `proposal-${index}`}
             >
-              <div className="cs-review-card-top">
-                <div>
-                  <span className="cs-review-field">
-                    {proposal.fieldLabel ||
-                      proposal.field ||
-                      "Profile information"}
+              <div className="cs-review-card-header">
+                <div className="cs-review-card-title">
+                  <span className={`cs-review-action-icon ${action.className}`}>
+                    <ActionIcon size={17} />
                   </span>
 
-                  <span className={`cs-action-badge ${action.className}`}>
-                    <ActionIcon size={13} />
-                    {action.label}
-                  </span>
+                  <div>
+                    <h3>{getProposalTitle(proposal)}</h3>
+                    <span className="cs-review-section">
+                      {getProposalSection(proposal)}
+                    </span>
+                  </div>
                 </div>
 
-                <span className={`cs-proposal-status ${(
-                  proposal.status || "PENDING"
-                ).toLowerCase()}`}>
-                  {proposal.status || "PENDING"}
+                <span
+                  className={`cs-review-status ${
+                    isApproved
+                      ? "approved"
+                      : isRejected
+                        ? "rejected"
+                        : "pending"
+                  }`}
+                >
+                  {isApproved
+                    ? "Approved"
+                    : isRejected
+                      ? "Rejected"
+                      : "Pending"}
                 </span>
               </div>
 
-              {(proposal.action === "UPDATE" ||
-                proposal.action === "DELETE") && (
-                <div className="cs-review-value">
-                  <span>Current information</span>
-                  <p>{formatValue(proposal.oldValue)}</p>
-                </div>
-              )}
+              <div className="cs-review-action-label">
+                {action.label}
+              </div>
 
-              {proposal.action !== "DELETE" &&
-                proposal.action !== "UNCHANGED" && (
+              {proposal.action === "UPDATE" && (
+                <div className="cs-review-comparison">
+                  <div className="cs-review-value old">
+                    <span>Current information</span>
+                    <p>{formatValue(proposal.oldValue)}</p>
+                  </div>
+
                   <div className="cs-review-value proposed">
                     <span>Proposed information</span>
                     <p>{formatValue(proposal.proposedValue)}</p>
                   </div>
-                )}
+                </div>
+              )}
+
+              {proposal.action === "ADD" && (
+                <div className="cs-review-value proposed">
+                  <span>New information</span>
+                  <p>{formatValue(proposal.proposedValue)}</p>
+                </div>
+              )}
 
               {proposal.action === "DELETE" && (
+                <div className="cs-review-value old">
+                  <span>Information to be removed</span>
+                  <p>{formatValue(proposal.oldValue)}</p>
+                </div>
+              )}
+
+              {(proposal.action === "UNCHANGED" ||
+                proposal.action === "NEEDS_CLARIFICATION") && (
                 <div className="cs-review-value proposed">
-                  <span>Proposed action</span>
-                  <p>This information will be removed if approved.</p>
-                </div>
-              )}
-
-              {proposal.action === "NEEDS_CLARIFICATION" && (
-                <div className="cs-review-warning">
-                  <AlertCircle size={17} />
+                  <span>Extracted information</span>
                   <p>
-                    {proposal.question ||
-                      proposal.explanation ||
-                      "Please clarify this information before saving."}
+                    {formatValue(
+                      proposal.proposedValue ?? proposal.oldValue
+                    )}
                   </p>
                 </div>
               )}
 
-              {proposal.explanation &&
-                proposal.action !== "NEEDS_CLARIFICATION" && (
-                  <p className="cs-review-explanation">
-                    {proposal.explanation}
-                  </p>
-                )}
+              {proposal.explanation && (
+                <div className="cs-review-explanation">
+                  <AlertCircle size={15} />
+                  <p>{proposal.explanation}</p>
+                </div>
+              )}
 
-              {proposal.status === "PENDING" && (
+              {proposal.question && (
+                <div className="cs-review-question">
+                  <strong>Clarification required:</strong>
+                  <p>{proposal.question}</p>
+                </div>
+              )}
+
+              {proposal.action === "NEEDS_CLARIFICATION" && isPending && (
+                <p className="cs-review-info">
+                  Approval is unavailable until this information is
+                  clarified.
+                </p>
+              )}
+
+              {proposal.action === "UNCHANGED" && isPending && (
+                <p className="cs-review-info">
+                  No approval is needed because this information is
+                  unchanged.
+                </p>
+              )}
+
+              {isPending && (
                 <div className="cs-review-actions">
-                  {proposal.action !== "NEEDS_CLARIFICATION" &&
-                    proposal.action !== "UNCHANGED" && (
-                      <button
-                        type="button"
-                        className="cs-approve-button"
-                        onClick={() => onApprove?.(proposal.id)}
-                      >
-                        <Check size={16} />
-                        Approve
-                      </button>
-                    )}
+                  {canApprove && (
+                    <button
+                      type="button"
+                      className="cs-review-approve"
+                      onClick={() => onApprove?.(proposal.id)}
+                      disabled={reviewing}
+                    >
+                      <Check size={16} />
+                      Approve
+                    </button>
+                  )}
 
                   <button
                     type="button"
-                    className="cs-reject-button"
+                    className="cs-review-reject"
                     onClick={() => onReject?.(proposal.id)}
+                    disabled={reviewing}
                   >
                     <X size={16} />
                     Reject
@@ -230,26 +346,6 @@ export default function ProfileReviewPanel({
             </article>
           );
         })}
-      </div>
-
-      {pendingProposals.length > 1 && (
-        <button
-          type="button"
-          className="cs-approve-all"
-          onClick={onApproveAll}
-        >
-          <Check size={17} />
-          Approve All Eligible Changes
-        </button>
-      )}
-
-      <div className="cs-review-footer">
-        <AlertCircle size={16} />
-        <p>
-          Approved changes will update your profile. Rejected
-          suggestions will not modify your existing information.
-          Clarification-required items cannot be approved yet.
-        </p>
       </div>
     </section>
   );
