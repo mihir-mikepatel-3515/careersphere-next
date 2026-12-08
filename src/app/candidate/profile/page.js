@@ -1,7 +1,7 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import {
   CheckCircle2,
@@ -61,10 +61,6 @@ import {
 
 import { MASTER_PROFILE_STEPS } from "@/lib/profileSteps";
 
-// ======================================================
-// REPEATABLE PROFILE SECTIONS
-// ======================================================
-
 const REPEATABLE_SECTION_MAP = {
   "work-experience": "workExperience",
   education: "education",
@@ -89,14 +85,13 @@ const REPEATABLE_SECTION_MAP = {
   "supporting-documents": "supportingDocuments",
 };
 
-// ======================================================
-// MAIN PAGE
-// ======================================================
-
 export default function CandidateProfilePage() {
+  const router = useRouter();
+
   const [profile, setProfile] = useState(null);
   const [proposals, setProposals] = useState([]);
   const [reviewing, setReviewing] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [pageMessage, setPageMessage] = useState("");
 
   useEffect(() => {
@@ -126,9 +121,7 @@ export default function CandidateProfilePage() {
     setProposals(getProfileProposals());
   }
 
-  // ====================================================
   // SAVE REPEATABLE SECTION
-  // ====================================================
 
   function saveRepeatableSection(currentProfile, formData, section) {
     const existingRecords = Array.isArray(currentProfile[section])
@@ -143,7 +136,6 @@ export default function CandidateProfilePage() {
       nextRecords.map((record) => record.id).filter(Boolean)
     );
 
-    // Add new records and update existing records.
     for (const record of nextRecords) {
       const existingRecord = existingRecords.find(
         (item) => item.id === record.id
@@ -183,7 +175,6 @@ export default function CandidateProfilePage() {
       }
     }
 
-    // Soft-delete records removed from the draft.
     for (const existingRecord of existingRecords) {
       if (!nextIds.has(existingRecord.id)) {
         const result = deleteProfileRecord(
@@ -207,9 +198,7 @@ export default function CandidateProfilePage() {
     };
   }
 
-  // ====================================================
   // SAVE WIZARD STEP
-  // ====================================================
 
   async function handleSaveWizardStep({ step, formData }) {
     const currentProfile = getProfileData();
@@ -221,13 +210,10 @@ export default function CandidateProfilePage() {
       };
     }
 
-    let updatedProfile = {
-      ...currentProfile,
-    };
+    let updatedProfile = { ...currentProfile };
 
     const repeatableSection = REPEATABLE_SECTION_MAP[step.id];
 
-    // Save repeatable sections through profileManager.
     if (repeatableSection) {
       const result = saveRepeatableSection(
         currentProfile,
@@ -247,13 +233,12 @@ export default function CandidateProfilePage() {
       updatedProfile = result.profile || getProfileData();
     } else {
       switch (step.id) {
-        case "personal-information": {
+        case "personal-information":
           updatedProfile.personalInfo = {
             ...(currentProfile.personalInfo || {}),
             ...(formData.personalInfo || {}),
           };
           break;
-        }
 
         case "professional-headline": {
           const headline = formData.professionalHeadline || "";
@@ -267,19 +252,17 @@ export default function CandidateProfilePage() {
           break;
         }
 
-        case "professional-summary": {
+        case "professional-summary":
           updatedProfile.professionalSummary =
             formData.professionalSummary || "";
           break;
-        }
 
-        case "career-preferences": {
+        case "career-preferences":
           updatedProfile.careerPreferences = {
             ...(currentProfile.careerPreferences || {}),
             ...(formData.careerPreferences || {}),
           };
           break;
-        }
 
         default:
           return {
@@ -306,17 +289,12 @@ export default function CandidateProfilePage() {
     }
 
     setProfile(updatedProfile || getProfileData());
-
     setPageMessage(`${step.title} saved successfully.`);
 
-    return {
-      success: true,
-    };
+    return { success: true };
   }
 
-  // ====================================================
   // AI / DOCUMENT PROPOSALS
-  // ====================================================
 
   function handleExtractedProposals(extractedData, source) {
     if (!Array.isArray(extractedData) || extractedData.length === 0) {
@@ -361,9 +339,7 @@ export default function CandidateProfilePage() {
     );
   }
 
-  // ====================================================
   // APPROVE / REJECT PROPOSALS
-  // ====================================================
 
   function handleApproveProposal(proposalId) {
     try {
@@ -416,65 +392,120 @@ export default function CandidateProfilePage() {
     }
   }
 
- 
-function handleApproveAll() {
-  if (reviewing) return;
+  function handleApproveAll() {
+    if (reviewing) return;
 
-  setReviewing(true);
-  setPageMessage("");
+    setReviewing(true);
+    setPageMessage("");
 
-  try {
-    const result = approveAllEligibleProposals();
+    try {
+      const result = approveAllEligibleProposals();
 
-    setProfile(getProfileData());
-    refreshProposals();
+      setProfile(getProfileData());
+      refreshProposals();
 
-    if (!result?.success) {
-      const failedCount = result?.failed?.length || 0;
+      if (!result?.success) {
+        const failedCount = result?.failed?.length || 0;
 
-      setPageMessage(
-        result?.message ||
-          `Approval could not be completed. ${failedCount} suggestion(s) need attention.`
-      );
+        setPageMessage(
+          result?.message ||
+            `Approval could not be completed. ${failedCount} suggestion(s) need attention.`
+        );
 
-      if (result?.failed?.length) {
-        console.error("Suggestions that could not be approved:", result.failed);
+        if (result?.failed?.length) {
+          console.error(
+            "Suggestions that could not be approved:",
+            result.failed
+          );
+        }
+
+        return;
       }
 
-      return;
-    }
+      const approvedCount = result.approvedCount || 0;
+      const failed = result.failed || [];
 
-    const approvedCount = result.approvedCount || 0;
-    const failed = result.failed || [];
+      if (failed.length > 0) {
+        const failedNames = failed
+          .map((item) => item.field || item.id)
+          .join(", ");
 
-    if (failed.length > 0) {
-      const failedNames = failed
-        .map((item) => item.field || item.id)
-        .join(", ");
+        setPageMessage(
+          `${approvedCount} suggestions approved. ${failed.length} could not be approved: ${failedNames}. Check the browser console for details.`
+        );
+      } else {
+        setPageMessage(
+          `Success! ${approvedCount} suggestions approved and saved to your profile.`
+        );
+      }
+    } catch (error) {
+      console.error("Approve all error:", error);
 
       setPageMessage(
-        `${approvedCount} suggestions approved. ${failed.length} could not be approved: ${failedNames}. Check the browser console for details.`
+        error.message || "Unable to approve all changes. Please try again."
       );
-    } else {
-      setPageMessage(
-        `Success! ${approvedCount} suggestions approved and saved to your profile.`
-      );
+    } finally {
+      setReviewing(false);
     }
-  } catch (error) {
-    console.error("Approve all error:", error);
-
-    setPageMessage(
-      error.message || "Unable to approve all changes. Please try again."
-    );
-  } finally {
-    setReviewing(false);
   }
-}
 
+  // FINAL SAVE + RESUME BUILDER REDIRECT
 
-  // ====================================================
+  function handleSaveProfileAndContinue() {
+    if (savingProfile) return;
+
+    setSavingProfile(true);
+    setPageMessage("");
+
+    try {
+      // Get the latest approved profile from browser storage.
+      const latestProfile = getProfileData();
+
+      // Save the approved profile.
+      const saveResult = saveProfileData(latestProfile);
+
+      if (!saveResult?.success) {
+        setPageMessage(
+          saveResult?.message ||
+            "Your profile could not be saved. Please try again."
+        );
+        return;
+      }
+
+      const savedProfile = saveResult.profile || getProfileData();
+
+      setProfile(savedProfile);
+
+      const savedCompletion =
+        calculateProfileCompletion(savedProfile);
+
+      // Resume Builder unlocks only at 80%.
+      if (savedCompletion >= 80) {
+        setPageMessage(
+          "Your profile has been saved. Opening Resume Builder..."
+        );
+
+        router.push("/candidate/resume");
+        return;
+      }
+
+      const remaining = 80 - savedCompletion;
+
+      setPageMessage(
+        `Your approved profile information has been saved successfully. You are ${savedCompletion}% complete. Add ${remaining}% more profile information to unlock Resume Builder.`
+      );
+    } catch (error) {
+      console.error("Final profile save error:", error);
+
+      setPageMessage(
+        "Something went wrong while saving your profile. Please try again."
+      );
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
   // PROFILE HEADER DATA
-  // ====================================================
 
   const fullName =
     profile.personalInfo?.fullName || "Your Name";
@@ -497,9 +528,7 @@ function handleApproveAll() {
     .map((word) => word[0].toUpperCase())
     .join("");
 
-  // ====================================================
   // WIZARD SECTION RENDERER
-  // ====================================================
 
   function renderProfileStep({ step, data, onChange }) {
     switch (step.id) {
@@ -720,10 +749,6 @@ function handleApproveAll() {
     }
   }
 
-  // ====================================================
-  // PAGE UI
-  // ====================================================
-
   return (
     <div className="cs-page">
       <section className="cs-page-heading">
@@ -775,7 +800,6 @@ function handleApproveAll() {
             ) : (
               <LockKeyhole size={16} />
             )}
-
             Resume Builder:{" "}
             {completion >= 80 ? "Unlocked" : "Requires 80%"}
           </span>
@@ -786,7 +810,6 @@ function handleApproveAll() {
             ) : (
               <LockKeyhole size={16} />
             )}
-
             Portfolio:{" "}
             {completion >= 100 ? "Unlocked" : "Requires 100%"}
           </span>
@@ -891,6 +914,49 @@ function handleApproveAll() {
           )}
         </section>
       )}
+
+      {/* FINAL SAVE BUTTON */}
+
+      <section className="cs-profile-final-save cs-panel">
+        <div className="cs-profile-final-save-copy">
+          <span className="cs-eyebrow">NEXT STEP</span>
+
+          <h2>Save your approved career profile</h2>
+
+          <p>
+            Save your latest approved career information.
+            Resume Builder will open when your profile reaches
+            80% completion.
+          </p>
+
+          <div className="cs-profile-final-save-progress">
+            <span>Current completion</span>
+            <strong>{completion}% / 80%</strong>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="cs-profile-final-save-button"
+          onClick={handleSaveProfileAndContinue}
+          disabled={savingProfile}
+        >
+          <CheckCircle2 size={18} />
+
+          {savingProfile
+            ? "Saving Profile..."
+            : completion >= 80
+              ? "Save Profile & Continue to Resume Builder"
+              : "Save Profile & Check Resume Builder Access"}
+        </button>
+
+        {completion < 80 && (
+          <p className="cs-profile-final-save-note">
+            Resume Builder is locked until you reach 80%.
+            You need {80 - completion}% more completion.
+          </p>
+        )}
+      </section>
     </div>
   );
 }

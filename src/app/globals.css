@@ -9803,3 +9803,130 @@ body {
   }
 }
 
+/* =========================================
+   PROFILE FINAL SAVE SECTION
+========================================= */
+
+.cs-profile-final-save {
+  margin-top: 28px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 16px;
+  background: var(--card, #ffffff);
+}
+
+.cs-profile-final-save-copy h2 {
+  margin: 8px 0;
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--foreground, #171717);
+}
+
+.cs-profile-final-save-copy p {
+  max-width: 680px;
+  margin: 0;
+  color: var(--muted-foreground, #6b7280);
+  line-height: 1.65;
+}
+
+.cs-profile-final-save-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 420px;
+  margin-top: 18px;
+  padding: 13px 16px;
+  border-radius: 10px;
+  background: var(--muted, #f5f5f5);
+}
+
+.cs-profile-final-save-progress span {
+  color: var(--muted-foreground, #6b7280);
+  font-size: 14px;
+}
+
+.cs-profile-final-save-progress strong {
+  color: var(--foreground, #171717);
+  font-size: 15px;
+}
+
+.cs-profile-final-save-button {
+  min-height: 50px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 13px 20px;
+  border: none;
+  border-radius: 10px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.cs-profile-final-save-button:hover:not(:disabled) {
+  background: #1d4ed8;
+  transform: translateY(-1px);
+}
+
+.cs-profile-final-save-button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.cs-profile-final-save-note {
+  margin: -10px 0 0;
+  color: #b45309;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cs-profile-page-message {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+@media (min-width: 768px) {
+  .cs-profile-final-save {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .cs-profile-final-save-copy {
+    flex: 1;
+  }
+
+  .cs-profile-final-save-button {
+    width: auto;
+    min-width: 280px;
+  }
+}
+
+@media (max-width: 600px) {
+  .cs-profile-final-save {
+    padding: 20px;
+  }
+
+  .cs-profile-final-save-progress {
+    max-width: 100%;
+  }
+
+  .cs-profile-final-save-button {
+    font-size: 14px;
+  }
+}
